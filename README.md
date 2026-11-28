@@ -12,6 +12,17 @@ on a machine you don't trust yet.
 > VS Code, and **survived a full wipe** because the machine was restored from infected sources.
 > These are the checks that finally found it, turned into tools anyone can use.
 
+## There is also a Mac app
+
+**[StayClean for Mac](https://github.com/SoroushOsivand/stayclean-app)** is an app and a
+command-line tool built on the same idea, with more checks: known compromised package releases
+in lock files, obfuscated and invisible code, Python startup files, SSH, network redirection
+and CI workflows. It can also prove that every check works, with a built-in detection test.
+A Windows app is planned.
+
+These scripts stay their own project. Use them when you want nothing to build or install, on
+Windows today, in CI, or on a machine you do not trust yet.
+
 ## What it checks
 
 | | macOS | Windows | Repo |
