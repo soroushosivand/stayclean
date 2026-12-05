@@ -49,6 +49,12 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Test package-lock detection (Windows PowerShell 5.1)
+        shell: pwsh
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File tests/package-lock-indicators.tests.ps1
+      - name: Test package-lock detection (PowerShell 7)
+        shell: pwsh
+        run: pwsh -NoProfile -ExecutionPolicy Bypass -File tests/package-lock-indicators.tests.ps1
       - name: Run Windows scanner (clean runner; warnings are fine)
         shell: pwsh
         run: |

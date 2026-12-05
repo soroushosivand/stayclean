@@ -57,6 +57,14 @@ git clone https://github.com/SoroushOsivand/stayclean.git $HOME\stayclean
 powershell -ExecutionPolicy Bypass -File $HOME\stayclean\windows\stayclean-win.ps1
 ```
 
+The Windows scanner also reads `package-lock.json` files under `-ProjectPath` (the current
+directory by default), excluding `node_modules`, and flags the known compromised releases from
+the Mac app's indicator list. To scan one project tree:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File $HOME\stayclean\windows\stayclean-win.ps1 -ProjectPath C:\src\my-app
+```
+
 **Scan a repo before `npm install`, a build, or opening it in an editor** (macOS, Linux, or Git Bash on Windows)
 ```bash
 bash ~/stayclean/repo/scan-repo.sh path/to/repo
