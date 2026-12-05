@@ -24,10 +24,12 @@ param(
   [switch]$Color,
   [switch]$InstallSchedule,
   [switch]$UninstallSchedule,
-  [switch]$Version
+  [switch]$Version,
+  [string]$ProjectPath = (Get-Location).Path
 )
 
 $ErrorActionPreference = "SilentlyContinue"
+. (Join-Path $PSScriptRoot "package-lock-indicators.ps1")
 $StayVersion = "0.1.1"
 $TaskName = "stayclean daily scan"
 if ($Version) { $StayVersion; exit 0 }
@@ -120,6 +122,35 @@ foreach ($d in @(
   if ($hits.Count) { $hits | ForEach-Object { Bad $_ } } else { Ok "clean: $d" }
 }
 if (-not $checked) { Ok "nothing to check (no npx cache or editor extensions yet)" }
+
+Section "Known compromised package releases in package-lock.json"
+if (-not (Test-Path -LiteralPath $ProjectPath -PathType Container)) {
+  Warn "project path does not exist or is not a directory: $ProjectPath"
+} else {
+  $lockFiles = @(Get-ChildItem -Path $ProjectPath -Filter package-lock.json -Recurse -File -Force |
+    Where-Object { $_.FullName -notmatch '[\\/]node_modules[\\/]' -and $_.Length -le 64MB })
+  if ($lockFiles.Count -eq 0) {
+    Ok "no package-lock.json found under $ProjectPath (node_modules excluded)"
+  } else {
+    $versionCount = 0
+    $compromisedCount = 0
+    foreach ($lockFile in $lockFiles) {
+      try {
+        $versions = @(Get-PackageLockVersions -Path $lockFile.FullName)
+        $versionCount += $versions.Count
+        foreach ($hit in @(Find-CompromisedPackages -Versions $versions)) {
+          Bad "$($hit.Package) is a release published by attackers ($($hit.Campaign)): $($lockFile.FullName)"
+          $compromisedCount++
+        }
+      } catch {
+        Warn "could not parse $($lockFile.FullName): $($_.Exception.Message)"
+      }
+    }
+    if ($compromisedCount -eq 0) {
+      Ok "$versionCount package versions checked in $($lockFiles.Count) lock file(s); none is a known compromised release"
+    }
+  }
+}
 
 Section "Electron apps"
 $asars = @()
