@@ -35,7 +35,8 @@ Windows today, in CI, or on a machine you do not trust yet.
 | Running payload processes, and `node` processes with huge inline code | ✅ | ✅ | |
 | Startup items that launch node, npx, base64 or `curl \| sh` (LaunchAgents, Run keys, scheduled tasks, shell profiles) | ✅ | ✅ | |
 | Protection settings: FileVault/BitLocker, firewall, SIP, Gatekeeper, Defender, outbound firewall, `npm ignore-scripts` | ✅ | ✅ | |
-| Every **branch, remote branch, tag and the stash**, plus the working tree and `node_modules` | | | ✅ |
+| The tip of every **branch, remote branch, tag and the stash**, plus the working tree and `node_modules` | | | ✅ |
+| **Full history**: every file version reachable from any ref, reflog entry or the stash, including the known C2 IPs and `--skipwarn` (old hits are reported as *dormant*, they don't block) | | | ✅ |
 | Things that run code on install or open: lifecycle scripts, `.husky`, `.githooks`, `.vscode` tasks, `.npmrc`, `yarnPath`, non-registry dependencies, suspiciously large build configs | | | ✅ |
 | AI-agent settings (`.claude/`, `.cursor/`, `CLAUDE.md`, `AGENTS.md`, `.mcp.json`) that run hooks or **pre-approve shell commands** | | | ✅ |
 
@@ -63,6 +64,30 @@ bash ~/stayclean/repo/scan-repo.sh path/to/repo
 ```
 A `PAYLOAD` line means stop: don't install, build or open that repo. `REVIEW` lines are things
 that *can* run code. Read them before you install.
+
+A `HISTORY` line means a payload file is still in **old commits** but no longer at any branch,
+tag or stash tip, nor in the working tree:
+```
+HISTORY  dormant in history: postcss.config.mjs (blob 95fe6db4…; marker global.o, 300+ space padding): added in 1a2b3c4d5e (2026-07-26), removed in 9f8e7d6c5b (2026-09-08); in the history of 12 ref(s): main, …
+```
+It doesn't block (exit code 0), because it can only run if someone checks out, bisects or
+builds one of those commits. Deleting branches won't remove it when the commits are part of
+`main`; only a history rewrite does. Until then, add the checkout guard (below). Options:
+`--fail-on-history` (exit 2 on dormant hits), `--history-only`, `--no-history`, `--no-cache`.
+Clean file versions are remembered in `~/.cache/stayclean`, so later scans of a big repo only
+read what is new.
+
+**Checkout guard (optional).** For repos with `HISTORY` lines:
+```bash
+bash ~/stayclean/repo/install-checkout-guard.sh path/to/repo
+```
+It adds a `post-checkout` hook. When a checkout, `git switch`, `git worktree add` or bisect
+step lands on a commit (or puts a file in the index) that holds a known payload blob, it prints
+a loud warning and adds an `.npmrc` to that worktree whose `script-shell` refuses to run, so
+`npm run`, `npm test`, `npm start`, `npm exec` and install scripts fail instead of loading the
+payload. Checking out a clean commit removes the block again. It never deletes anything and
+never edits tracked files. It does not stop you running `node` or `next` directly, so still
+read the warning. `--status` shows armed worktrees, `--uninstall` removes it.
 
 A safe install order for a repo you just cloned:
 1. `scan-repo.sh` → no `PAYLOAD`, and you've read the `REVIEW` lines
@@ -102,7 +127,8 @@ with `--uninstall-schedule` / `-UninstallSchedule`.
 
 ## In CI (GitHub Action)
 
-Fail any pull request that adds the padding trick or a known marker, on any branch or tag:
+Fail any pull request that adds the padding trick or a known marker at the tip of any branch
+or tag. Payloads that are only in old commits are listed as `HISTORY` lines without failing:
 
 ```yaml
 - uses: actions/checkout@v4
