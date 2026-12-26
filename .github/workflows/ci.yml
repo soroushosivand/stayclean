@@ -10,8 +10,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: bash -n mac/stayclean-mac.sh && bash -n repo/scan-repo.sh
-      - run: shellcheck -S error mac/stayclean-mac.sh repo/scan-repo.sh
+      - run: bash -n mac/stayclean-mac.sh && bash -n repo/scan-repo.sh && bash -n repo/install-checkout-guard.sh && bash -n tests/run.sh && sh -n repo/hooks/post-checkout
+      - run: shellcheck -S error mac/stayclean-mac.sh repo/scan-repo.sh repo/install-checkout-guard.sh tests/run.sh repo/hooks/post-checkout
 
   self-scan:
     runs-on: ubuntu-latest
@@ -31,6 +31,17 @@ jobs:
           { echo "module.exports={}"; printf '%400s' ''; echo "x()"; } > babel.config.js
           git add . && git -c user.email=ci@x -c user.name=ci commit -qm test
           if bash "$GITHUB_WORKSPACE/repo/scan-repo.sh" "$T"; then echo "missed the payload"; exit 1; fi
+
+  tests:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fixture-repo tests (scan-repo.sh history scan + checkout guard)
+        # macOS runs them with the system bash 3.2 on purpose.
+        run: ${{ matrix.os == 'macos-latest' && '/bin/bash' || 'bash' }} tests/run.sh
 
   macos:
     runs-on: macos-latest

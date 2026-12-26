@@ -1,0 +1,92 @@
+#!/bin/sh
+# stayclean-guard v1: post-checkout hook from stayclean (repo/install-checkout-guard.sh).
+#
+# Old commits of some repos still hold the 2026 "padded build config" npm backdoor. They
+# are part of main's history, so deleting branches cannot remove them. This hook flags
+# them instead: after every checkout, switch, `git worktree add` or bisect step it looks
+# for known payload blobs in HEAD and in the index. If it finds one it
+#   - prints a loud warning, and
+#   - arms an npm block for this worktree: an .npmrc whose script-shell is a script that
+#     refuses to run, so `npm run`, `npm test`, `npm start`, `npm exec` and install
+#     scripts fail instead of loading the payload.
+# Checking out a clean commit lifts the block again. Nothing is deleted; tracked files
+# are never changed (if .npmrc is tracked, only the warning is printed).
+#
+# Uses only sh, git, awk, grep and sed. It never runs anything from the repo.
+# Part of stayclean: https://github.com/SoroushOsivand/stayclean. MIT License.
+
+# Known payload blobs (git blob ids): padded postcss/jest configs with the global.o marker.
+KNOWN="95fe6db408adea5b66aeeea40d54d89af8036fa0
+a8c98cc0bf71d92473f178794c0737d3ebcca063
+c64a63ad1e61e3e96e11d6377b8f502e3ae37f26
+8e841b24dc11ca65d860c7f57f46f4c4211fb096"
+
+top=$(git rev-parse --show-toplevel 2>/dev/null) || exit 0    # bare repo: nothing to do
+gd=$(git rev-parse --absolute-git-dir 2>/dev/null) || exit 0  # this worktree's own git dir
+common=$(git rev-parse --git-common-dir 2>/dev/null) || exit 0
+case "$common" in /*) ;; *) common="$top/$common" ;; esac
+state="$gd/stayclean-guard"
+npmrc="$top/.npmrc"
+BEGIN_M="# >>> stayclean-guard >>>"
+END_M="# <<< stayclean-guard <<<"
+
+disarm() {
+  [ -d "$state" ] || return 0
+  if [ -f "$npmrc" ] && grep -qF "$BEGIN_M" "$npmrc"; then
+    awk -v b="$BEGIN_M" -v e="$END_M" '$0 == b { skip = 1; next } $0 == e { skip = 0; next } !skip' "$npmrc" > "$state/npmrc.new"
+    if [ -f "$state/created" ] && ! grep -q . "$state/npmrc.new"; then rm -f "$npmrc"
+    else cat "$state/npmrc.new" > "$npmrc"; fi
+  fi
+  rm -rf "$state"
+}
+
+if [ "${STAYCLEAN_GUARD_DISARM:-}" = 1 ]; then disarm; exit 0; fi
+
+extra=""
+[ -f "$common/stayclean/payload-blobs" ] && extra=$(grep -oE '^[0-9a-f]{40,64}' "$common/stayclean/payload-blobs")
+found=$( { git ls-tree -r HEAD 2>/dev/null; git ls-files -s 2>/dev/null; } |
+  K="$KNOWN
+$extra" awk 'BEGIN { n = split(ENVIRON["K"], k, "\n"); for (i = 1; i <= n; i++) if (k[i] != "") bad[k[i]] = 1 }
+  { t = index($0, "\t"); if (!t) next; m = split(substr($0, 1, t - 1), f, " ")
+    for (i = 1; i <= m; i++) if ((f[i] in bad) && !(substr($0, t + 1) in seen)) { seen[substr($0, t + 1)] = 1; print "   " substr($0, t + 1) "  (blob " substr(f[i], 1, 12) ")" } }')
+
+if [ -z "$found" ]; then disarm; exit 0; fi
+
+# Arm the npm block (idempotent).
+armed=no
+mkdir -p "$state" 2>/dev/null
+cat > "$state/refuse.sh" <<'EOF'
+#!/bin/sh
+echo "stayclean-guard: REFUSED. This checkout holds a known npm-backdoor payload; nothing was run." >&2
+echo "Check out a clean commit (for example: git switch main) and the block lifts itself." >&2
+exit 1
+EOF
+chmod +x "$state/refuse.sh" 2>/dev/null
+if git ls-files --error-unmatch -- .npmrc >/dev/null 2>&1; then
+  armed="no (.npmrc is tracked here, so it was left alone)"
+elif [ -f "$npmrc" ] && grep -qF "$BEGIN_M" "$npmrc"; then
+  armed=yes
+else
+  [ -f "$npmrc" ] || : > "$state/created"
+  # keep the user's last line intact if it has no newline
+  [ -s "$npmrc" ] && [ "$(tail -c 1 "$npmrc" | wc -l | tr -d " ")" = 0 ] && echo >> "$npmrc"
+  { echo "$BEGIN_M"
+    echo "# Added by the stayclean checkout guard: this checkout holds a known payload."
+    echo "# It is removed again when a clean commit is checked out."
+    echo "script-shell=$state/refuse.sh"
+    echo "$END_M"; } >> "$npmrc" && armed=yes
+fi
+
+if [ -t 2 ]; then R=$(printf '\033[1;31m'); O=$(printf '\033[0m'); else R=""; O=""; fi
+{
+  echo "${R}======================================================================${O}"
+  echo "${R} STAYCLEAN: KNOWN NPM-BACKDOOR PAYLOAD IN THIS CHECKOUT${O}"
+  echo "${R}======================================================================${O}"
+  echo " HEAD $(git rev-parse --short HEAD 2>/dev/null) is an old commit that still holds:"
+  echo "$found"
+  echo " Do NOT run npm, yarn, pnpm, npx, node, next, jest or any build here."
+  echo " npm scripts blocked for this worktree: $armed"
+  echo " Get back to a clean commit, for example:  git switch main"
+  echo "${R}======================================================================${O}"
+} >&2
+exit 0

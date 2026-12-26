@@ -1,5 +1,5 @@
 name: stayclean repo scan
-description: Fail the build if the repo contains known npm backdoor markers or the 300+ space padding trick, on any branch, tag or the stash.
+description: Fail the build if the tip of any branch, tag or the stash (or the working tree) holds known npm backdoor markers or the 300+ space padding trick. Payloads left only in old history are listed as HISTORY lines.
 author: Soroush Osivand
 branding:
   icon: shield

@@ -34,6 +34,12 @@ Read the result line:
 `bash repo/scan-repo.sh <repo-folder>` (Windows: run it from Git Bash).
 
 - Any `PAYLOAD` line: stop. Don't install, build or open that repo. Show the file and ref.
+- `HISTORY` lines: a payload is dormant in old commits only (not at any tip or in the working
+  tree). The repo is fine to use at its tips. Tell the user which commits added and removed
+  it, and never check out, bisect, or build those commits or branches made from them.
+  Removing it needs a history rewrite, which is the user's call. Offer
+  `repo/install-checkout-guard.sh <repo>`, which warns and blocks npm scripts if such a commit
+  is checked out. Don't install it without the user's yes.
 - `REVIEW` lines: summarize them for the user and read the ones that can run code:
   lifecycle scripts in `package.json`, `.husky`/`.githooks`, `.vscode/tasks.json`,
   `.claude/` or other AI-agent settings that pre-approve shell commands, `.npmrc`,
